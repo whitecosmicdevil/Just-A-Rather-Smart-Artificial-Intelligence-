@@ -50,6 +50,9 @@ jobs:
           import android.os.*;
           import android.speech.RecognizerIntent;
           import android.speech.tts.TextToSpeech;
+          import android.speech.tts.UtteranceProgressListener;
+          import android.graphics.*;
+          import android.graphics.drawable.GradientDrawable;
           import android.view.*;
           import android.widget.*;
           import java.net.*;
@@ -57,63 +60,104 @@ jobs:
           import org.json.*;
 
           public class MainActivity extends Activity {
-            TextView log; EditText box, keyBox; ScrollView scroll; TextToSpeech tts;
-            JSONArray chat = new JSONArray(); boolean busy;
+            static final String BUILT_IN = "__KEY__";
+            LinearLayout msgs; EditText box, keyBox; ScrollView scroll; TextToSpeech tts; Orb orb; TextView status; Button voice;
+            JSONArray chat = new JSONArray(); boolean busy, fast;
 
             public void onCreate(Bundle b) {
               super.onCreate(b);
-              tts = new TextToSpeech(this, s -> {});
+              fast = prefs().getBoolean("fast", true);
+              makeTts();
               LinearLayout root = new LinearLayout(this);
-              root.setOrientation(LinearLayout.VERTICAL);
-              root.setBackgroundColor(0xFF071A24);
-              root.setPadding(32, 32, 32, 32);
-              keyBox = field("Gemini API key (एक बार डालिए)");
-              keyBox.setInputType(129);
+              root.setOrientation(1); root.setBackgroundColor(0xFF061720); root.setPadding(32, 32, 32, 32);
+              orb = new Orb(this);
+              orb.setOnClickListener(v -> listen());
+              root.addView(orb, new LinearLayout.LayoutParams(-1, (int) (190 * getResources().getDisplayMetrics().density)));
+              status = new TextView(this); status.setTextColor(0xFF3FD0D9); status.setGravity(Gravity.CENTER);
+              root.addView(status);
+              keyBox = field("Gemini API key (एक बार)"); keyBox.setInputType(129);
               root.addView(keyBox);
-              if (!prefs().getString("k", "").isEmpty()) keyBox.setVisibility(View.GONE);
-              log = new TextView(this);
-              log.setTextColor(0xFFDCF1F5); log.setTextSize(18);
-              log.setText("Good evening, sir.");
-              scroll = new ScrollView(this);
-              scroll.addView(log);
+              if (!key().isEmpty()) keyBox.setVisibility(View.GONE);
+              msgs = new LinearLayout(this); msgs.setOrientation(1);
+              scroll = new ScrollView(this); scroll.addView(msgs);
               root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+              LinearLayout row = new LinearLayout(this);
               box = field("यहाँ लिखिए");
-              root.addView(box);
-              root.addView(button("भेजें", v -> { String t = box.getText().toString(); box.setText(""); ask(t); }));
-              root.addView(button("🎙 बोलिए", v -> listen()));
+              row.addView(box, new LinearLayout.LayoutParams(0, -2, 1));
+              Button send = button("➤");
+              send.setOnClickListener(v -> { String t = box.getText().toString(); box.setText(""); ask(t); });
+              row.addView(send);
+              root.addView(row);
+              voice = button(fast ? "आवाज़: तेज़" : "आवाज़: Butler");
+              voice.setOnClickListener(v -> {
+                fast = !fast; prefs().edit().putBoolean("fast", fast).apply();
+                voice.setText(fast ? "आवाज़: तेज़" : "आवाज़: Butler");
+                tts.shutdown(); makeTts(); state(0);
+              });
+              root.addView(voice);
               setContentView(root);
+              state(0);
+              int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+              bubble("Good " + (h < 12 ? "morning" : h < 17 ? "afternoon" : "evening") + ", sir.", false);
+            }
+
+            void makeTts() {
+              TextToSpeech.OnInitListener ready = x -> {
+                if (tts == null) return;
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                  public void onStart(String id) { runOnUiThread(() -> state(3)); }
+                  public void onDone(String id) { runOnUiThread(() -> state(0)); }
+                  public void onError(String id) { runOnUiThread(() -> state(0)); }
+                });
+                if (fast) tts.setLanguage(Locale.UK);
+              };
+              tts = fast ? new TextToSpeech(this, ready, "com.google.android.tts") : new TextToSpeech(this, ready);
             }
 
             SharedPreferences prefs() { return getSharedPreferences("j", 0); }
 
+            String key() { return BUILT_IN.startsWith("__") || BUILT_IN.isEmpty() ? prefs().getString("k", "") : BUILT_IN; }
+
+            void state(int m) {
+              orb.mode = m;
+              status.setText(new String[]{"गोला दबाकर बोलिए", "सुन रहा हूँ…", "सोच रहा हूँ…", "बोल रहा हूँ…"}[m]);
+            }
+
             EditText field(String hint) {
               EditText e = new EditText(this);
-              e.setHint(hint); e.setSingleLine();
-              e.setTextColor(0xFFDCF1F5); e.setHintTextColor(0xFF6F93A0);
+              e.setHint(hint); e.setSingleLine(); e.setTextColor(0xFFDCF1F5); e.setHintTextColor(0xFF6F93A0);
               return e;
             }
 
-            Button button(String text, View.OnClickListener l) {
-              Button x = new Button(this);
-              x.setText(text); x.setOnClickListener(l);
-              return x;
+            Button button(String t) { Button x = new Button(this); x.setText(t); return x; }
+
+            void bubble(String t, boolean me) {
+              TextView v = new TextView(this);
+              v.setText(t); v.setTextSize(17); v.setTextColor(0xFFEAF8FA); v.setPadding(34, 22, 34, 22);
+              GradientDrawable g = new GradientDrawable();
+              g.setCornerRadius(36); g.setColor(me ? 0xFF0B6470 : 0xFF12303D);
+              v.setBackground(g);
+              LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+              p.gravity = me ? Gravity.END : Gravity.START; p.topMargin = 18;
+              msgs.addView(v, p);
+              scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
             }
 
-            void add(String t) { log.append("\n\n" + t); scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN)); }
-
             void say(String t) {
-              add("Jarvis: " + t);
-              tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "j");
+              bubble(t, false);
+              state(3);
+              tts.speak(t.replaceAll("[,;:]", "").replaceAll("[.!?।]\\s+", " "), TextToSpeech.QUEUE_FLUSH, null, "j");
             }
 
             void listen() {
-              tts.stop();
+              tts.stop(); state(1);
               Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
               i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-              try { startActivityForResult(i, 1); } catch (Exception e) { add("Mic नहीं मिला: " + e.getMessage()); }
+              try { startActivityForResult(i, 1); } catch (Exception e) { state(0); bubble("Mic नहीं मिला", false); }
             }
 
             protected void onActivityResult(int req, int res, Intent data) {
+              state(0);
               if (res != RESULT_OK || data == null) return;
               ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
               if (r != null && !r.isEmpty()) ask(r.get(0));
@@ -123,58 +167,82 @@ jobs:
               try {
                 CameraManager c = getSystemService(CameraManager.class);
                 c.setTorchMode(c.getCameraIdList()[0], on);
-                say(on ? "Torch on, sir." : "Torch off, sir.");
-              } catch (Exception e) { say("Torch नहीं चली, sir."); }
+                say(on ? "Torch on sir." : "Torch off sir.");
+              } catch (Exception e) { say("Torch नहीं चली sir."); }
             }
 
             void ask(String text) {
               String t = text.trim();
               if (t.isEmpty() || busy) return;
               String typed = keyBox.getText().toString().trim();
-              if (!typed.isEmpty()) {
-                prefs().edit().putString("k", typed).apply();
-                keyBox.setText(""); keyBox.setVisibility(View.GONE);
-              }
-              add("आप: " + t);
+              if (!typed.isEmpty()) { prefs().edit().putString("k", typed).apply(); keyBox.setText(""); keyBox.setVisibility(View.GONE); }
+              bubble(t, true);
               String l = t.toLowerCase();
               if (l.contains("torch") || l.contains("टॉर्च")) { torch(!l.contains("off") && !l.contains("बंद")); return; }
               if (l.contains("battery") || l.contains("बैटरी")) {
-                say("Battery " + getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + " percent, sir.");
+                say("Battery " + getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + " percent sir.");
                 return;
               }
-              String key = prefs().getString("k", "");
-              if (key.isEmpty()) { keyBox.setVisibility(View.VISIBLE); say("पहले अपनी key डालिए, sir."); return; }
-              busy = true;
-              new Thread(() -> call(t, key)).start();
+              String k = key();
+              if (k.isEmpty()) { keyBox.setVisibility(View.VISIBLE); say("पहले अपनी key डालिए sir."); return; }
+              busy = true; state(2);
+              new Thread(() -> call(t, k)).start();
             }
 
-            void call(String t, String key) {
+            void call(String t, String k) {
               try {
                 chat.put(new JSONObject().put("role", "user").put("parts", new JSONArray().put(new JSONObject().put("text", t))));
                 JSONObject rules = new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text",
-                  "You are Jarvis, a calm British butler with dry wit. Call the user sir. Reply in the user's language in one or two short sentences. No emojis or markdown.")));
+                  "You are Jarvis, a calm British butler with dry wit. Call the user sir. Reply in the user's language in one short sentence. No emojis or markdown.")));
                 HttpURLConnection c = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent").openConnection();
                 c.setRequestProperty("Content-Type", "application/json");
-                c.setRequestProperty("x-goog-api-key", key);
+                c.setRequestProperty("x-goog-api-key", k);
                 c.setDoOutput(true);
                 c.getOutputStream().write(new JSONObject().put("system_instruction", rules).put("contents", chat).toString().getBytes("UTF-8"));
                 int code = c.getResponseCode();
                 Scanner s = new Scanner(code == 200 ? c.getInputStream() : c.getErrorStream(), "UTF-8").useDelimiter("\\A");
                 String body = s.hasNext() ? s.next() : "";
-                if (code != 200) throw new Exception("Error " + code + " " + new JSONObject(body).getJSONObject("error").getString("message"));
+                if (code != 200) throw new Exception("Error " + code);
                 JSONObject content = new JSONObject(body).getJSONArray("candidates").getJSONObject(0).getJSONObject("content");
                 chat.put(content);
                 String reply = content.getJSONArray("parts").getJSONObject(0).getString("text");
                 runOnUiThread(() -> { busy = false; say(reply); });
               } catch (Exception e) {
                 chat.remove(chat.length() - 1);
-                runOnUiThread(() -> { busy = false; add("जवाब नहीं आया: " + e.getMessage()); });
+                runOnUiThread(() -> { busy = false; state(0); bubble("जवाब नहीं आया: " + e.getMessage(), false); });
               }
             }
 
             protected void onDestroy() { tts.shutdown(); super.onDestroy(); }
+
+            static class Orb extends View {
+              int mode; final Paint p = new Paint(1);
+              Orb(Context c) { super(c); }
+              protected void onDraw(Canvas c) {
+                float x = getWidth() / 2f, y = getHeight() / 2f, r = Math.min(x, y) * 0.8f;
+                long now = SystemClock.uptimeMillis();
+                float speed = mode == 0 ? 600f : mode == 2 ? 250f : 130f;
+                float wave = (float) Math.sin(now / speed);
+                int col = new int[]{0x3FD0D9, 0x5BE38A, 0xFFB347, 0x9BE8FF}[mode];
+                p.setStyle(Paint.Style.FILL);
+                for (int i = 3; i > 0; i--) {
+                  p.setColor((40 << 24) | col);
+                  c.drawCircle(x, y, r * (0.3f + i * 0.17f + wave * 0.05f * i), p);
+                }
+                p.setColor(0xFF000000 | col);
+                c.drawCircle(x, y, r * (0.28f + wave * 0.04f), p);
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(7);
+                float turn = (now / (mode == 2 ? 3f : 20f)) % 360;
+                for (int i = 0; i < 3; i++) c.drawArc(x - r, y - r, x + r, y + r, turn + i * 120, 60, false, p);
+                postInvalidateOnAnimation();
+              }
+            }
           }
           EOF
+      - name: Add key (private repo only)
+        env:
+          KEY: ${{ github.event.repository.private && secrets.GEMINI_KEY || '' }}
+        run: sed -i "s|__KEY__|$KEY|" app/src/main/java/com/myjarvis/app/MainActivity.java
       - name: Build APK
         run: gradle :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
