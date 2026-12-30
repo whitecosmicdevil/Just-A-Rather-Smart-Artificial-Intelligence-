@@ -54,6 +54,7 @@ jobs:
           import android.graphics.*;
           import android.graphics.drawable.GradientDrawable;
           import android.view.*;
+          import android.view.inputmethod.EditorInfo;
           import android.widget.*;
           import java.net.*;
           import java.util.*;
@@ -61,40 +62,54 @@ jobs:
 
           public class MainActivity extends Activity {
             static final String BUILT_IN = "__KEY__";
-            LinearLayout msgs; EditText box, keyBox; ScrollView scroll; TextToSpeech tts; Orb orb; TextView status; Button voice;
+            LinearLayout msgs; EditText box, keyBox; ScrollView scroll; TextToSpeech tts; Orb orb; TextView status; 
             JSONArray chat = new JSONArray(); boolean busy, fast;
 
             public void onCreate(Bundle b) {
               super.onCreate(b);
-              fast = prefs().getBoolean("fast", true);
+              fast = prefs().getBoolean("phone", true);
               makeTts();
               LinearLayout root = new LinearLayout(this);
-              root.setOrientation(1); root.setBackgroundColor(0xFF061720); root.setPadding(32, 32, 32, 32);
+              root.setOrientation(1); root.setBackgroundColor(0xFF120305); root.setPadding(32, 32, 32, 32);
+
+
+              TextView title = new TextView(this);
+              title.setText("J A R V I S"); title.setTextSize(24); title.setTextColor(0xFFFFC94D);
+              title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD); title.setGravity(Gravity.CENTER);
+              title.setShadowLayer(24, 0, 0, 0xFFFF7A00);
+              root.addView(title);
+              TextClock clock = new TextClock(this);
+              clock.setFormat12Hour("h:mm a  •  EEE, d MMM"); clock.setFormat24Hour("HH:mm  •  EEE, d MMM");
+              clock.setTextColor(0xFF9C7A45); clock.setGravity(Gravity.CENTER);
+              root.addView(clock);
               orb = new Orb(this);
               orb.setOnClickListener(v -> listen());
-              root.addView(orb, new LinearLayout.LayoutParams(-1, (int) (190 * getResources().getDisplayMetrics().density)));
-              status = new TextView(this); status.setTextColor(0xFF3FD0D9); status.setGravity(Gravity.CENTER);
+              orb.setOnLongClickListener(v -> {
+                fast = !fast; prefs().edit().putBoolean("phone", fast).apply();
+                tts.shutdown(); makeTts(); state(0);
+                Toast.makeText(this, fast ? "Phone voice" : "Butler voice", Toast.LENGTH_SHORT).show();
+                return true;
+              });
+              root.addView(orb, new LinearLayout.LayoutParams(-1, 0, 1.3f));
+              status = new TextView(this); status.setTextColor(0xFFFFC94D); status.setGravity(Gravity.CENTER);
               root.addView(status);
-              keyBox = field("Gemini API key (एक बार)"); keyBox.setInputType(129);
+              keyBox = field("Gemini API key (once)"); keyBox.setInputType(129);
               root.addView(keyBox);
               if (!key().isEmpty()) keyBox.setVisibility(View.GONE);
               msgs = new LinearLayout(this); msgs.setOrientation(1);
               scroll = new ScrollView(this); scroll.addView(msgs);
               root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-              LinearLayout row = new LinearLayout(this);
-              box = field("यहाँ लिखिए");
-              row.addView(box, new LinearLayout.LayoutParams(0, -2, 1));
-              Button send = button("➤");
-              send.setOnClickListener(v -> { String t = box.getText().toString(); box.setText(""); ask(t); });
-              row.addView(send);
-              root.addView(row);
-              voice = button(fast ? "आवाज़: तेज़" : "आवाज़: Butler");
-              voice.setOnClickListener(v -> {
-                fast = !fast; prefs().edit().putBoolean("fast", fast).apply();
-                voice.setText(fast ? "आवाज़: तेज़" : "आवाज़: Butler");
-                tts.shutdown(); makeTts(); state(0);
-              });
-              root.addView(voice);
+
+              box = field("› Type a command");
+              box.setImeOptions(EditorInfo.IME_ACTION_SEND);
+              box.setOnEditorActionListener((v, a, e) -> { String t = box.getText().toString(); box.setText(""); ask(t); return true; });
+              root.addView(box);
+
+              GradientDrawable panel = new GradientDrawable();
+              panel.setColor(0xFF1C0D06); panel.setCornerRadius(60); panel.setStroke(3, 0xFFC9962E);
+              box.setBackground(panel); box.setPadding(48, 30, 48, 30);
+              getWindow().setStatusBarColor(0xFF120305);
+              getWindow().setNavigationBarColor(0xFF120305);
               setContentView(root);
               state(0);
               int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
@@ -106,7 +121,7 @@ jobs:
                 if (tts == null) return;
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                   public void onStart(String id) { runOnUiThread(() -> state(3)); }
-                  public void onDone(String id) { runOnUiThread(() -> state(0)); }
+                  public void onDone(String id) { if (id.equals("end")) runOnUiThread(() -> state(0)); }
                   public void onError(String id) { runOnUiThread(() -> state(0)); }
                 });
                 if (fast) tts.setLanguage(Locale.UK);
@@ -120,22 +135,21 @@ jobs:
 
             void state(int m) {
               orb.mode = m;
-              status.setText(new String[]{"गोला दबाकर बोलिए", "सुन रहा हूँ…", "सोच रहा हूँ…", "बोल रहा हूँ…"}[m]);
+              status.setText(new String[]{"◆ ONLINE · Tap the core to speak", "◆ LISTENING", "◆ PROCESSING", "◆ SPEAKING"}[m]);
             }
 
             EditText field(String hint) {
               EditText e = new EditText(this);
-              e.setHint(hint); e.setSingleLine(); e.setTextColor(0xFFDCF1F5); e.setHintTextColor(0xFF6F93A0);
+              e.setHint(hint); e.setSingleLine(); e.setTextColor(0xFFFFE7AE); e.setHintTextColor(0xFF9C7A45);
               return e;
             }
 
-            Button button(String t) { Button x = new Button(this); x.setText(t); return x; }
 
             void bubble(String t, boolean me) {
               TextView v = new TextView(this);
-              v.setText(t); v.setTextSize(17); v.setTextColor(0xFFEAF8FA); v.setPadding(34, 22, 34, 22);
+              v.setText(t); v.setTextSize(17); v.setTextColor(0xFFFFF1D0); v.setPadding(34, 22, 34, 22);
               GradientDrawable g = new GradientDrawable();
-              g.setCornerRadius(36); g.setColor(me ? 0xFF0B6470 : 0xFF12303D);
+              g.setCornerRadius(20); g.setColor(me ? 0xFF6E1016 : 0xFF241607); g.setStroke(2, me ? 0xFFD33A2C : 0xFFC9962E);
               v.setBackground(g);
               LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
               p.gravity = me ? Gravity.END : Gravity.START; p.topMargin = 18;
@@ -146,14 +160,24 @@ jobs:
             void say(String t) {
               bubble(t, false);
               state(3);
-              tts.speak(t.replaceAll("[,;:]", "").replaceAll("[.!?।]\\s+", " "), TextToSpeech.QUEUE_FLUSH, null, "j");
+              if (fast) {
+                tts.setLanguage(Locale.UK);
+                tts.setSpeechRate(1.0f);
+                tts.setPitch(0.96f);
+                tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "end");
+                return;
+              }
+              tts.stop();
+              String[] parts = t.split("(?<=[.!?।,])\\s+");
+              for (int n = 0; n < parts.length; n++)
+                tts.speak(parts[n], TextToSpeech.QUEUE_ADD, null, n == parts.length - 1 ? "end" : "p" + n);
             }
 
             void listen() {
               tts.stop(); state(1);
               Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
               i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-              try { startActivityForResult(i, 1); } catch (Exception e) { state(0); bubble("Mic नहीं मिला", false); }
+              try { startActivityForResult(i, 1); } catch (Exception e) { state(0); bubble("Microphone not available", false); }
             }
 
             protected void onActivityResult(int req, int res, Intent data) {
@@ -168,7 +192,7 @@ jobs:
                 CameraManager c = getSystemService(CameraManager.class);
                 c.setTorchMode(c.getCameraIdList()[0], on);
                 say(on ? "Torch on sir." : "Torch off sir.");
-              } catch (Exception e) { say("Torch नहीं चली sir."); }
+              } catch (Exception e) { say("I could not operate the torch, sir."); }
             }
 
             void ask(String text) {
@@ -184,7 +208,7 @@ jobs:
                 return;
               }
               String k = key();
-              if (k.isEmpty()) { keyBox.setVisibility(View.VISIBLE); say("पहले अपनी key डालिए sir."); return; }
+              if (k.isEmpty()) { keyBox.setVisibility(View.VISIBLE); say("Please enter your key first, sir."); return; }
               busy = true; state(2);
               new Thread(() -> call(t, k)).start();
             }
@@ -193,7 +217,7 @@ jobs:
               try {
                 chat.put(new JSONObject().put("role", "user").put("parts", new JSONArray().put(new JSONObject().put("text", t))));
                 JSONObject rules = new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text",
-                  "You are Jarvis, a calm British butler with dry wit. Call the user sir. Reply in the user's language in one short sentence. No emojis or markdown.")));
+                  "You are Jarvis, a calm British butler with dry wit. Call the user sir. Understand any language, but ALWAYS reply in English only, even if asked in another language. Never use Hindi or other non-English words. Keep it to one short sentence. No emojis or markdown.")));
                 HttpURLConnection c = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent").openConnection();
                 c.setRequestProperty("Content-Type", "application/json");
                 c.setRequestProperty("x-goog-api-key", k);
@@ -209,31 +233,68 @@ jobs:
                 runOnUiThread(() -> { busy = false; say(reply); });
               } catch (Exception e) {
                 chat.remove(chat.length() - 1);
-                runOnUiThread(() -> { busy = false; state(0); bubble("जवाब नहीं आया: " + e.getMessage(), false); });
+                runOnUiThread(() -> { busy = false; state(0); bubble("No response: " + e.getMessage(), false); });
               }
             }
 
             protected void onDestroy() { tts.shutdown(); super.onDestroy(); }
 
             static class Orb extends View {
-              int mode; final Paint p = new Paint(1);
+              int mode; float turn, fx, fy; boolean touching, dragged;
+              final Paint p = new Paint(1); final Path path = new Path();
               Orb(Context c) { super(c); }
-              protected void onDraw(Canvas c) {
-                float x = getWidth() / 2f, y = getHeight() / 2f, r = Math.min(x, y) * 0.8f;
-                long now = SystemClock.uptimeMillis();
-                float speed = mode == 0 ? 600f : mode == 2 ? 250f : 130f;
-                float wave = (float) Math.sin(now / speed);
-                int col = new int[]{0x3FD0D9, 0x5BE38A, 0xFFB347, 0x9BE8FF}[mode];
-                p.setStyle(Paint.Style.FILL);
-                for (int i = 3; i > 0; i--) {
-                  p.setColor((40 << 24) | col);
-                  c.drawCircle(x, y, r * (0.3f + i * 0.17f + wave * 0.05f * i), p);
+              public boolean onTouchEvent(MotionEvent e) {
+                int act = e.getAction();
+                if (act == MotionEvent.ACTION_DOWN) { fx = e.getX(); fy = e.getY(); dragged = false; touching = true; }
+                if (act == MotionEvent.ACTION_MOVE) {
+                  if (Math.hypot(e.getX() - fx, e.getY() - fy) > 40) { dragged = true; cancelLongPress(); }
+                  if (dragged) { fx = e.getX(); fy = e.getY(); }
                 }
-                p.setColor(0xFF000000 | col);
-                c.drawCircle(x, y, r * (0.28f + wave * 0.04f), p);
-                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(7);
-                float turn = (now / (mode == 2 ? 3f : 20f)) % 360;
-                for (int i = 0; i < 3; i++) c.drawArc(x - r, y - r, x + r, y + r, turn + i * 120, 60, false, p);
+                if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) touching = false;
+                if (dragged && act == MotionEvent.ACTION_UP) { setPressed(false); e.setAction(MotionEvent.ACTION_CANCEL); }
+                return super.onTouchEvent(e);
+              }
+              protected void onDraw(Canvas c) {
+                float x = getWidth() / 2f, y = getHeight() / 2f, r = Math.min(x, y) * .92f;
+                double t = SystemClock.uptimeMillis() / 1000.0;
+                float beat = (float) (mode == 3 ? Math.sin(t * 11) * .07 + Math.sin(t * 4.3) * .04 : mode == 1 ? Math.sin(t * 6) * .05 : Math.sin(t * 1.4) * .025);
+                turn += mode == 2 ? 2.4f : mode == 0 ? .25f : .8f;
+                p.setStyle(Paint.Style.FILL);
+                p.setShader(new RadialGradient(x, y, r, mode == 1 ? 0x77FF3B20 : 0x66FF9D12, 0, Shader.TileMode.CLAMP));
+                c.drawCircle(x, y, r, p);
+                p.setShader(null);
+                int[] petals = {24, 16, 12, 8, 6};
+                int[] colors = {0xC9962E, 0xD33A2C, 0xFFB52E, 0xFF6A1F, 0xFFE08A};
+                for (int k = 0; k < 5; k++) {
+                  float out = r * (.86f - k * .14f) * (1 + beat * (k + 1) * .5f), in = out * .56f;
+                  float half = (float) (Math.PI * in / petals[k]) * 1.05f;
+                  c.save();
+                  c.rotate(turn * (k % 2 == 0 ? 1 : -1) * (.4f + k * .2f), x, y);
+                  for (int i = 0; i < petals[k]; i++) {
+                    path.reset();
+                    path.moveTo(x, y - in);
+                    path.quadTo(x - half * 1.5f, y - (in + out) / 2, x, y - out);
+                    path.quadTo(x + half * 1.5f, y - (in + out) / 2, x, y - in);
+                    p.setStyle(Paint.Style.FILL); p.setColor(0x22000000 | colors[k]); c.drawPath(path, p);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.5f); p.setColor(0xDD000000 | colors[k]); c.drawPath(path, p);
+                    c.drawLine(x, y - in, x, y - out * .9f, p);
+                    p.setStyle(Paint.Style.FILL); c.drawCircle(x, y - out - 7, 3, p);
+                    c.rotate(360f / petals[k], x, y);
+                  }
+                  c.restore();
+                }
+                p.setShader(new RadialGradient(x, y, r * .16f, 0xFFFFF6D0, 0x22FF8A00, Shader.TileMode.CLAMP));
+                c.drawCircle(x, y, r * .15f * (1 + beat * 3), p);
+                p.setShader(null);
+                for (int i = 0; i < 90; i++) {
+                  double a = i * 2.39996 + t * (.08 + (i % 7) * .02) * (i % 2 == 0 ? 1 : -1);
+                  double d = r * (.5 + .55 * ((i * 37 % 100) / 100.0) + .04 * Math.sin(t * 2 + i));
+                  float px = x + (float) (Math.cos(a) * d), py = y + (float) (Math.sin(a) * d);
+                  if (touching && dragged) { float pull = .3f + (i % 10) * .06f; px += (fx - px) * pull; py += (fy - py) * pull; }
+                  int glow = (int) (140 + 110 * Math.sin(t * 3 + i));
+                  p.setColor((glow / 4 << 24) | 0xFFB52E); c.drawCircle(px, py, 9, p);
+                  p.setColor((glow << 24) | 0xFFF0B0); c.drawCircle(px, py, 3, p);
+                }
                 postInvalidateOnAnimation();
               }
             }
